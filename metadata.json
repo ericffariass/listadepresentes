@@ -1,0 +1,6 @@
+{
+  "name": "Véspera — Lista de Presentes de Natal",
+  "description": "Lista interativa de presentes de Natal compartilhável com amigos e família, contador regressivo para a meia-noite do dia 25, reservas em tempo real para evitar presentes repetidos e lembretes de prazo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

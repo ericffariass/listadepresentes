@@ -1,0 +1,299 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isCanonicalFamilyList(wishlistId) {
+      return wishlistId == 'natal_de_eriquinho';
+    }
+
+    // Entity Validators (Pillar 2)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWishlist(data, wishlistId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerName', 'title', 'description',
+          'purchaseDeadline', 'isShared', 'participantUids', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'title', 'description',
+          'purchaseDeadline', 'isShared', 'participantUids', 'createdAt', 'updatedAt'
+        ])
+        && data.id == wishlistId
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerName is string
+        && data.ownerName.size() >= 1
+        && data.ownerName.size() <= 100
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.description is string
+        && data.description.size() <= 400
+        && isValidDateStr(data.purchaseDeadline)
+        && data.isShared is bool
+        && data.participantUids is list
+        && data.participantUids.size() >= 1
+        && data.participantUids.size() <= 50
+        && data.participantUids[0] is string
+        && isValidId(data.participantUids[0])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGiftCategory(cat) {
+      return cat in ['Casa', 'Tech', 'Moda', 'Livros', 'Beleza', 'Gastronomia', 'Lazer', 'Outro'];
+    }
+
+    function isValidGiftPriority(p) {
+      return p in ['alta', 'media', 'baixa'];
+    }
+
+    function isValidCoBuyersList(coBuyers) {
+      return coBuyers is list
+        && coBuyers.size() <= 20
+        && (coBuyers.size() == 0 || (coBuyers[0] is string && coBuyers[0].size() >= 1 && coBuyers[0].size() <= 60));
+    }
+
+    function isValidGift(data, wishlistId, giftId) {
+      return data.keys().hasAll([
+          'id', 'wishlistId', 'ownerId', 'isShared', 'title', 'category',
+          'priceBrl', 'buyUrl', 'imageUrl', 'notes', 'deadlineDate',
+          'priority', 'status', 'coBuyers', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'wishlistId', 'ownerId', 'isShared', 'title', 'category',
+          'priceBrl', 'buyUrl', 'imageUrl', 'notes', 'deadlineDate',
+          'priority', 'status', 'reservedByUid', 'reservedByName', 'reservedAt',
+          'coBuyers', 'createdAt', 'updatedAt'
+        ])
+        && data.id == giftId
+        && isValidId(data.id)
+        && data.wishlistId == wishlistId
+        && isValidId(data.wishlistId)
+        && isValidId(data.ownerId)
+        && data.isShared is bool
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && isValidGiftCategory(data.category)
+        && data.priceBrl is number
+        && data.priceBrl >= 0
+        && data.priceBrl <= 1000000
+        && data.buyUrl is string
+        && data.buyUrl.size() <= 500
+        && data.imageUrl is string
+        && data.imageUrl.size() <= 500
+        && data.notes is string
+        && data.notes.size() <= 400
+        && isValidDateStr(data.deadlineDate)
+        && isValidGiftPriority(data.priority)
+        && data.status in ['available', 'reserved']
+        && isValidCoBuyersList(data.coBuyers)
+        && (
+          (data.status == 'available'
+            && (!('reservedByUid' in data) || data.reservedByUid == null)
+            && (!('reservedByName' in data) || data.reservedByName == null)
+            && (!('reservedAt' in data) || data.reservedAt == null))
+          || (data.status == 'reserved'
+            && (!('reservedByUid' in data) || data.reservedByUid == null || isValidId(data.reservedByUid))
+            && data.reservedByName is string
+            && data.reservedByName.size() >= 1
+            && data.reservedByName.size() <= 80
+            && data.reservedAt is timestamp)
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // /users/{userId}
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isOwner(userId);
+      allow create: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/info {
+        allow get: if isOwner(userId);
+        allow list: if false;
+        allow create: if isVerified()
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    // /wishlists/{wishlistId}
+    match /wishlists/{wishlistId} {
+      allow get: if isValidId(wishlistId)
+        && (isCanonicalFamilyList(wishlistId)
+          || (isSignedIn() && (resource == null || existing().ownerId == request.auth.uid || existing().isShared == true || request.auth.uid in existing().participantUids)));
+      allow list: if isSignedIn()
+        && (existing().ownerId == request.auth.uid || request.auth.uid in existing().participantUids);
+      allow create: if isValidId(wishlistId)
+        && isValidWishlist(incoming(), wishlistId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isCanonicalFamilyList(wishlistId) && incoming().isShared == true && incoming().ownerId == 'eriquinho')
+          || (isVerified() && incoming().ownerId == request.auth.uid && incoming().participantUids.size() == 1 && incoming().participantUids[0] == request.auth.uid)
+        );
+      allow update: if isVerified()
+        && isValidId(wishlistId)
+        && isValidWishlist(incoming(), wishlistId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().ownerId == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'title', 'description', 'purchaseDeadline', 'isShared', 'updatedAt']);
+      allow delete: if isVerified()
+        && isValidId(wishlistId)
+        && existing().ownerId == request.auth.uid;
+
+      // /wishlists/{wishlistId}/gifts/{giftId}
+      match /gifts/{giftId} {
+        allow get: if isValidId(wishlistId)
+          && isValidId(giftId)
+          && (isCanonicalFamilyList(wishlistId) || (isSignedIn() && (existing().ownerId == request.auth.uid || existing().isShared == true)));
+        allow list: if (isCanonicalFamilyList(wishlistId) && existing().isShared == true)
+          || (isSignedIn() && (existing().ownerId == request.auth.uid || existing().isShared == true));
+        allow create: if isValidId(wishlistId)
+          && isValidId(giftId)
+          && isValidGift(incoming(), wishlistId, giftId)
+          && incoming().status == 'available'
+          && incoming().coBuyers.size() == 0
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            (isCanonicalFamilyList(wishlistId) && incoming().isShared == true && incoming().ownerId == 'eriquinho')
+            || (isVerified()
+              && incoming().ownerId == request.auth.uid
+              && exists(/databases/$(database)/documents/wishlists/$(wishlistId))
+              && get(/databases/$(database)/documents/wishlists/$(wishlistId)).data.ownerId == request.auth.uid
+              && incoming().isShared == get(/databases/$(database)/documents/wishlists/$(wishlistId)).data.isShared)
+          );
+        allow update: if isValidId(wishlistId)
+          && isValidId(giftId)
+          && isValidGift(incoming(), wishlistId, giftId)
+          && incoming().id == existing().id
+          && incoming().wishlistId == existing().wishlistId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Guest or participant reserving an available gift (solo)
+            (isCanonicalFamilyList(wishlistId)
+              && existing().isShared == true
+              && existing().status == 'available'
+              && (!('coBuyers' in existing()) || existing().coBuyers.size() == 0)
+              && incoming().status == 'reserved'
+              && incoming().coBuyers.size() == 0
+              && incoming().reservedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'reservedByUid', 'reservedByName', 'reservedAt', 'coBuyers', 'updatedAt'
+              ]))
+            ||
+            // Action 2: Releasing a solo reservation
+            (isCanonicalFamilyList(wishlistId)
+              && existing().isShared == true
+              && existing().status == 'reserved'
+              && incoming().status == 'available'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'reservedByUid', 'reservedByName', 'reservedAt', 'coBuyers', 'updatedAt'
+              ]))
+            ||
+            // Action 3: Joining or leaving co-buying list while gift is not solo-reserved
+            (isCanonicalFamilyList(wishlistId)
+              && existing().isShared == true
+              && existing().status == 'available'
+              && incoming().status == 'available'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'coBuyers', 'updatedAt'
+              ]))
+          );
+        allow delete: if isVerified()
+          && isValidId(wishlistId)
+          && isValidId(giftId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}
